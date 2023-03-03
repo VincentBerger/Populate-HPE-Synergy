@@ -57,6 +57,8 @@ function GetSchematic($ApplianceIP)
         if ($response.Content -match '<Schematic_location>(?<schematic>.+)</Schematic_location>') {
             if ($Matches.schematic -eq "/dcs/schematic/demo_synergy_2encl_gen10") {
                 return "100Gb"
+            } elseif ($Matches.schematic -eq "/dcs/schematic/demo_synergy_2encl_gen11") {
+                return "100GbGen11"
             } elseif ($Matches.schematic -eq "/dcs/schematic/demo_synergy_3encl") {
                 return "40Gb"
             } else {
@@ -134,7 +136,7 @@ function Configure_Networks($schematic)
     if ($schematic -eq "40Gb") {
         New-OVNetwork -Name "SAN A FC" -Type "Fibre Channel" -FabricType FabricAttach -LinkStabilityTime 30 -ManagedSan VSAN20 -MaximumBandwidth 20000 -TypicalBandwidth 8000
         New-OVNetwork -Name "SAN B FC" -Type "Fibre Channel" -FabricType FabricAttach -LinkStabilityTime 30 -ManagedSan VSAN21 -MaximumBandwidth 20000 -TypicalBandwidth 8000
-    } elseif ($schematic -eq "100Gb") {
+    } elseif ($schematic -eq "100Gb" -or $schematic -eq "100GbGen11") {
         New-OVNetwork -Name "SAN A FC" -Type "Fibre Channel" -FabricType FabricAttach -LinkStabilityTime 30 -ManagedSan 29:00:7a:2b:21:e0:00:5a 
         New-OVNetwork -Name "SAN B FC" -Type "Fibre Channel" -FabricType FabricAttach -LinkStabilityTime 30 -ManagedSan 29:00:7a:2b:21:e0:00:86 
     }
@@ -208,7 +210,7 @@ function Create_Uplink_Sets($schematic)
     $SAN_A_FC = Get-OVNetwork -Name "SAN A FC"
     if ($schematic -eq "40Gb") {
         New-OVUplinkSet -Resource $LIGFlex -Name "US-SAN-A-FC" -Type FibreChannel -FCUplinkSpeed 8 -Networks $SAN_A_FC -UplinkPorts "Enclosure1:Bay3:Q2.1" | Wait-OVTaskComplete
-    } elseif ($schematic -eq "100Gb") {
+    } elseif ($schematic -eq "100Gb" -or $schematic -eq "100GbGen11" ) {
         New-OVUplinkSet -Resource $LIGFlex -Name "US-SAN-A-FC" -Type FibreChannel -FCUplinkSpeed 32 -Networks $SAN_A_FC -UplinkPorts "Enclosure1:Bay3:Q2.1" | Wait-OVTaskComplete
     }
 
@@ -216,7 +218,7 @@ function Create_Uplink_Sets($schematic)
     $SAN_B_FC = Get-OVNetwork -Name "SAN B FC"
     if ($schematic -eq "40Gb") {
         New-OVUplinkSet -Resource $LIGFlex -Name "US-SAN-B-FC" -Type FibreChannel -FCUplinkSpeed 8 -Networks $SAN_B_FC -UplinkPorts "Enclosure2:Bay6:Q2.1" | Wait-OVTaskComplete
-    } elseif ($schematic -eq "100Gb") {
+    } elseif ($schematic -eq "100Gb" -or $schematic -eq "100GbGen11") {
         New-OVUplinkSet -Resource $LIGFlex -Name "US-SAN-B-FC" -Type FibreChannel -FCUplinkSpeed 32 -Networks $SAN_B_FC -UplinkPorts "Enclosure2:Bay6:Q2.1" | Wait-OVTaskComplete        
     }
     $LIGFlex = Get-OVLogicalInterconnectGroup -Name "LIG-VCEth"
@@ -264,6 +266,13 @@ function Create_Enclosure_Group($schematic)
         $FC32LIG = Get-OVLogicalInterconnectGroup -Name LIG-FC32
         $FC32LIG_Single = Get-OVLogicalInterconnectGroup -Name LIG-FC32-Single
         New-OVEnclosureGroup -name "EG-Synergy-Local" -LogicalInterconnectGroupMapping @{Frame1 = $2FrameVCLIG,$FC16LIG,$FC32LIG; Frame2 = $2FrameVCLIG,$FC32LIG_Single,$SasLIG} -EnclosureCount 2 -IPv4AddressType External
+    } elseif ($schematic -eq "100GbGen11") {
+        $2FrameVCLIG = Get-OVLogicalInterconnectGroup -Name LIG-VCEth
+        $SasLIG = Get-OVLogicalInterconnectGroup -Name LIG-SAS
+        $FC32LIG1 = Get-OVLogicalInterconnectGroup -Name LIG-FC32-1
+        $FC32LIG2 = Get-OVLogicalInterconnectGroup -Name LIG-FC32-2
+        New-OVEnclosureGroup -name "EG-Synergy-Local" -LogicalInterconnectGroupMapping @{Frame1 = $2FrameVCLIG,$FC32LIG1,$FC32LIG2; Frame2 = $2FrameVCLIG,$FC32LIG2,$SasLIG} -EnclosureCount 2 -IPv4AddressType External
+
     }
     Write-Host "$(Get-TimeStamp) Enclosure Group Created"
 }
@@ -313,6 +322,12 @@ function Create_Logical_Interconnect_Groups($schematic)
         New-OVLogicalInterconnectGroup -Name "LIG-FC32" -FrameCount 1 -InterconnectBaySet 2 -FabricModuleType "SEVCFC" -Bays @{Frame1 = @{Bay2 = "SEVC32GbFC" ; Bay5 = "SEVC32GbFC"}}
         New-OVLogicalInterconnectGroup -Name "LIG-FC32-Single" -FrameCount 1 -InterconnectBaySet 2 -FabricModuleType "SEVCFC" -Bays @{Frame1 = @{Bay2 = "SEVC32GbFC" }} -FabricRedundancy ASide
         New-OVLogicalInterconnectGroup -Name "LIG-VCEth" -FrameCount 2 -InterconnectBaySet 3 -FabricModuleType "SEVC100F32" -DownlinkSpeedMode 50 -Bays @{Frame1 = @{Bay3 = "SEVC100f32" ; Bay6 = "SE50ILM"};Frame2 = @{Bay3 = "SE50ILM"; Bay6 = "SEVC100f32" }} -FabricRedundancy "HighlyAvailable"
+    } elseif ($schematic -eq "100GbGen11") {
+        New-OVLogicalInterconnectGroup -Name "LIG-SAS" -FrameCount 1 -InterconnectBaySet 1 -FabricModuleType "SAS" -Bays @{Frame1 = @{Bay1 = "SE12SAS" ; Bay4 = "SE12SAS"}}
+        New-OVLogicalInterconnectGroup -Name "LIG-FC32-1" -FrameCount 1 -InterconnectBaySet 1 -FabricModuleType "SEVCFC" -Bays @{Frame1 = @{Bay1 = "SEVC32GbFC" ; Bay4 = "SEVC32GbFC"}}
+        New-OVLogicalInterconnectGroup -Name "LIG-FC32-2" -FrameCount 1 -InterconnectBaySet 2 -FabricModuleType "SEVCFC" -Bays @{Frame1 = @{Bay2 = "SEVC32GbFC" ; Bay5 = "SEVC32GbFC"}}
+        New-OVLogicalInterconnectGroup -Name "LIG-VCEth" -FrameCount 2 -InterconnectBaySet 3 -FabricModuleType "SEVC100F32" -DownlinkSpeedMode 50 -Bays @{Frame1 = @{Bay3 = "SEVC100f32" ; Bay6 = "SE50ILM"};Frame2 = @{Bay3 = "SE50ILM"; Bay6 = "SEVC100f32" }} -FabricRedundancy "HighlyAvailable"
+
     }
     Write-Host "$(Get-TimeStamp) Logical Interconnect Groups Created"
 }
@@ -477,6 +492,61 @@ function Create_Server_Profile_SY480_Gen10_RHEL_Local_Boot
     Write-Host "$(Get-TimeStamp) SY480 Gen10 Local Boot for RHEL Server Profile Created"
 }
 
+function Create_Server_Profile_Template_SY480_Gen11_RHEL_Local_Boot
+{
+    Write-Host "$(Get-TimeStamp) Creating SY480 Gen11 with Local Boot for RHEL Server Profile Template"
+
+    $SHT               = Get-OVServerHardwareTypes -Name "SY 480 Gen11 1" -ErrorAction Stop
+    $EnclGroup         = Get-OVEnclosureGroup -Name "EG-Synergy-Local" -ErrorAction Stop
+    $Eth1              = Get-OVNetworkSet -Name "Prod" | New-OVServerProfileConnection -ConnectionID 1 -Name 'Prod-NetworkSet-1' -PortId "Mezz 3:1-c"
+    $Eth2              = Get-OVNetworkSet -Name "Prod" | New-OVServerProfileConnection -ConnectionID 2 -Name 'Prod-NetworkSet-2' -PortId "Mezz 3:2-c"
+    $LogicalDisk       = New-OVServerProfileLogicalDisk -Name "SAS RAID1" -RAID RAID1 -NumberofDrives 2 -Bootable $True
+    $StorageController = New-OVServerProfileLogicalDiskController -ControllerID Embedded -Mode RAID -Initialize -LogicalDisk $LogicalDisk
+
+    $params = @{
+        Affinity                 = "Bay";
+        BootMode                 = "BIOS";
+        BootOrder                = "HardDisk";
+        Connections              = $Eth1, $Eth2;
+        Description              = "Server Profile Template for HPE Synergy 480 Gen11 Compute Module with Local Boot for RHEL";
+        EnclosureGroup           = $EnclGroup;
+        Firmware                 = $False;
+        FirmwareMode             = "FirmwareOffline";
+        HideUnusedFlexNics       = $True;
+        LocalStorage             = $True;
+        HostOStype               = "RHEL";
+        ManageBoot               = $True;
+        Name                     = "HPE Synergy 480 Gen11 with Local Boot for RHEL Template";
+        SANStorage               = $False;
+        ServerHardwareType       = $SHT;
+        ServerProfileDescription = "Server Profile for HPE Synergy 480 Gen11 Compute Module with Local Boot for RHEL";
+        StorageController        = $StorageController;
+        StorageVolume            = $LogicalDisk
+    }
+    New-OVServerProfileTemplate @params | Wait-OVTaskComplete
+    Write-Host "$(Get-TimeStamp) SY480 Gen11 with Local Boot for RHEL Server Profile Template Created"
+}
+
+
+function Create_Server_Profile_SY480_Gen11_RHEL_Local_Boot
+{
+    Write-Host "$(Get-TimeStamp) Creating SY480 Gen11 Local Boot for RHEL Server Profile"
+
+    $SHT            = Get-OVServerHardwareTypes -Name "SY 480 Gen11 1" -ErrorAction Stop
+    $Template       = Get-OVServerProfileTemplate -Name "HPE Synergy 480 Gen11 with Local Boot for RHEL Template" -ErrorAction Stop
+    $Server         = Get-OVServer -ServerHardwareType $SHT -NoProfile -ErrorAction Stop | Select-Object -First 1
+
+    $params = @{
+        AssignmentType        = "Server";
+        Description           = "HPE Synergy 480 Gen11 Server with Local Boot for RHEL";
+        Name                  = "SY480-Gen11-RHEL-Local-Boot";
+        Server                = $Server;
+        ServerProfileTemplate = $Template
+    }
+    New-OVServerProfile @params | Wait-OVTaskComplete
+    Write-Host "$(Get-TimeStamp) SY480 Gen11 Local Boot for RHEL Server Profile Created"
+}
+
 function Create_Server_Profile_Template_SY660_Gen9_Windows_SAN_Storage
 {
     Write-Host "$(Get-TimeStamp) Creating SY660 Gen9 with Local Boot and SAN Storage for Windows Server Profile Template"
@@ -593,7 +663,63 @@ function Create_Server_Profile_SY660_Gen10_Windows_SAN_Storage
     Write-Host "$(Get-TimeStamp) SY660 Gen10 with Local Boot and SAN Storage for Windows Server Profile Created"
 }
 
+function Create_Server_Profile_Template_SY480_Gen11_Windows_SAN_Storage
+{
+    Write-Host "$(Get-TimeStamp) Creating SY480 Gen11 with Local Boot and SAN Storage for Windows Server Profile Template"
 
+    $SHT               = Get-OVServerHardwareTypes -Name "SY 480 Gen11 2" -ErrorAction Stop
+    $EnclGroup         = Get-OVEnclosureGroup -Name "EG-Synergy-Local" -ErrorAction Stop
+    $Eth1              = Get-OVNetworkSet -Name "Prod" | New-OVServerProfileConnection -ConnectionID 1 -Name 'Prod-NetworkSet-1' -PortId "Mezz 3:1-c"
+    $Eth2              = Get-OVNetworkSet -Name "Prod" | New-OVServerProfileConnection -ConnectionID 2 -Name 'Prod-NetworkSet-2' -PortId "Mezz 3:2-c"
+    $FC1               = Get-OVNetwork -Name 'SAN A FCoE' | New-OVServerProfileConnection -ConnectionID 3
+    $FC2               = Get-OVNetwork -Name 'SAN B FCoE' | New-OVServerProfileConnection -ConnectionID 4
+    $LogicalDisk       = New-OVServerProfileLogicalDisk -Name "SAS RAID5" -RAID RAID5 -NumberofDrives 3 -Bootable $True
+    $StoragePool       = Get-OVStoragePool -Name FST_CPG1 -StorageSystem ThreePAR-1 -ErrorAction Stop
+    $SANVol            = New-OVServerProfileAttachVolume -Name SANVol-Gen10 -StoragePool $StoragePool -Capacity 100 -LunIdType Auto
+    $StorageController = New-OVServerProfileLogicalDiskController -ControllerID Embedded -Mode RAID -Initialize -LogicalDisk $LogicalDisk
+
+    $params = @{
+        Affinity                 = "Bay";
+        BootMode                 = "BIOS";
+        BootOrder                = "HardDisk";
+        Connections              = $Eth1, $Eth2, $FC1, $FC2;
+        Description              = "Server Profile Template for HPE Synergy 480 Gen11 Compute Module with Local Boot and SAN Storage for Windows";
+        EnclosureGroup           = $EnclGroup;
+        Firmware                 = $False;
+        FirmwareMode             = "FirmwareOffline";
+        HideUnusedFlexNics       = $True;
+        LocalStorage             = $True;
+        HostOStype               = "Win2k12";
+        ManageBoot               = $True;
+        Name                     = "HPE Synergy 480 Gen11 with Local Boot and SAN Storage for Windows Template";
+        SANStorage               = $True;
+        ServerHardwareType       = $SHT;
+        ServerProfileDescription = "Server Profile for HPE Synergy 480 Gen11 Compute Module with Local Boot and SAN Storage for Windows";
+        StorageController        = $StorageController;
+        StorageVolume            = $SANVol
+    }
+    New-OVServerProfileTemplate @params | Wait-OVTaskComplete
+    Write-Host "$(Get-TimeStamp) SY480 Gen11 with Local Boot and SAN Storage for Windows Server Profile Template Created"
+}
+
+function Create_Server_Profile_SY480_Gen11_Windows_SAN_Storage
+{
+    Write-Host "$(Get-TimeStamp) Creating SY480 Gen11 with Local Boot and SAN Storage for Windows Server Profile"
+
+    $SHT            = Get-OVServerHardwareTypes -Name "SY 480 Gen11 2" -ErrorAction Stop
+    $Template       = Get-OVServerProfileTemplate -Name "HPE Synergy 480 Gen11 with Local Boot and SAN Storage for Windows Template" -ErrorAction Stop
+    $Server         = Get-OVServer -ServerHardwareType $SHT -NoProfile -ErrorAction Stop | Select-Object -First 1
+
+    $params = @{
+        AssignmentType        = "Server";
+        Description           = "HPE Synergy 480 Gen11 Server with Local Boot and SAN Storage for Windows";
+        Name                  = "SY480-Gen11-Windows-Local-Boot-and-SAN-Storage";
+        Server                = $Server;
+        ServerProfileTemplate = $Template
+    }
+    New-OVServerProfile @params | Wait-OVTaskComplete
+    Write-Host "$(Get-TimeStamp) SY480 Gen11 with Local Boot and SAN Storage for Windows Server Profile Created"
+}
 function Create_Server_Profile_Template_SY480_Gen9_ESX_SAN_Boot
 {
     Write-Host "$(Get-TimeStamp) Creating SY480 Gen9 with SAN Boot for ESX Server Profile Template"
@@ -735,6 +861,89 @@ function Create_Server_Profile_SY480_Gen10_ESX_SAN_Boot
     Write-Host "$(Get-TimeStamp) SY480 Gen10 with SAN Boot for ESX Server Profile Created"
 }
 
+function Create_Server_Profile_Template_SY480_Gen11_ESX_SAN_Boot
+{
+    Write-Host "$(Get-TimeStamp) Creating SY480 Gen11 with SAN Boot for ESX Server Profile Template"
+
+    $SHT               = Get-OVServerHardwareTypes -Name "SY 480 Gen11 1" -ErrorAction Stop
+    $EnclGroup         = Get-OVEnclosureGroup -Name "EG-Synergy-Local" -ErrorAction Stop
+    $Eth1              = Get-OVNetworkSet -Name "Prod" | New-OVServerProfileConnection -ConnectionID 1 -Name 'Prod-NetworkSet-1' -PortId "Mezz 3:1-c"
+    $Eth2              = Get-OVNetworkSet -Name "Prod" | New-OVServerProfileConnection -ConnectionID 2 -Name 'Prod-NetworkSet-2' -PortId "Mezz 3:2-c"
+    $FC1               = Get-OVNetwork -Name 'SAN A FCoE' | New-OVServerProfileConnection -ConnectionID 3 -Bootable -Priority Primary -BootVolumeSource ManagedVolume -ConnectionType FibreChannel
+    $FC2               = Get-OVNetwork -Name 'SAN B FCoE' | New-OVServerProfileConnection -ConnectionID 4 -Bootable -Priority Secondary -BootVolumeSource ManagedVolume -ConnectionType FibreChannel
+    $StoragePool       = Get-OVStoragePool -Name FST_CPG1 -StorageSystem ThreePAR-1 -ErrorAction Stop
+    $SANVol            = New-OVServerProfileAttachVolume -Name BootVol-Gen10 -StoragePool $StoragePool -BootVolume -Capacity 100 -LunIdType Auto
+
+    #
+    # Check if firmware bundles are installed.  If there are, select the last one
+    # and modify the firmware-related variables in the Server Profile Template
+    #
+    $FW = Get-OVBaseline | Measure-Object
+    if ($FW.Count -ge 1) {
+        $FWBaseline = Get-OVBaseline | Select-Object -Last 1
+        $params = @{
+            Affinity                 = "Bay";
+            Baseline                 = $FWBaseline;
+            BootMode                 = "BIOS";
+            BootOrder                = "HardDisk";
+            Connections              = $Eth1, $Eth2, $FC1, $FC2;
+            Description              = "Server Profile Template for HPE Synergy 480 Gen11 Compute Module with SAN Boot for ESX";
+            EnclosureGroup           = $EnclGroup;
+            Firmware                 = $True;
+            FirmwareMode             = "FirmwareOffline";
+            HideUnusedFlexNics       = $True;
+            LocalStorage             = $True;
+            HostOStype               = "VMware";
+            ManageBoot               = $True;
+            Name                     = "HPE Synergy 480 Gen11 with SAN Boot for ESX Template";
+            SANStorage               = $True;
+            ServerHardwareType       = $SHT;
+            ServerProfileDescription = "Server Profile for HPE Synergy 480 Gen11 Compute Module with SAN Boot for ESX";
+            StorageVolume            = $SANVol
+        }
+    } else {
+        $params = @{
+            Affinity                 = "Bay";
+            BootMode                 = "BIOS";
+            BootOrder                = "HardDisk";
+            Connections              = $Eth1, $Eth2, $FC1, $FC2;
+            Description              = "Server Profile Template for HPE Synergy 480 Gen11 Compute Module with SAN Boot for ESX";
+            EnclosureGroup           = $EnclGroup;
+            Firmware                 = $False;
+            HideUnusedFlexNics       = $True;
+            LocalStorage             = $True;
+            HostOStype               = "VMware";
+            ManageBoot               = $True;
+            Name                     = "HPE Synergy 480 Gen11 with SAN Boot for ESX Template";
+            SANStorage               = $True;
+            ServerHardwareType       = $SHT;
+            ServerProfileDescription = "Server Profile for HPE Synergy 480 Gen11 Compute Module with SAN Boot for ESX";
+            StorageVolume            = $SANVol
+        }
+    }
+    New-OVServerProfileTemplate @params | Wait-OVTaskComplete
+    Write-Host "$(Get-TimeStamp) SY480 Gen11 with SAN Boot for ESX Server Profile Template Created"
+}
+
+
+function Create_Server_Profile_SY480_Gen11_ESX_SAN_Boot
+{
+    Write-Host "$(Get-TimeStamp) Creating SY480 Gen11 SAN Boot for ESX Server Profile"
+
+    $SHT            = Get-OVServerHardwareTypes -Name "SY 480 Gen11 1" -ErrorAction Stop
+    $Template       = Get-OVServerProfileTemplate -Name "HPE Synergy 480 Gen11 with SAN Boot for ESX Template" -ErrorAction Stop
+    $Server         = Get-OVServer -ServerHardwareType $SHT -NoProfile -ErrorAction Stop | Select-Object -First 1
+
+    $params = @{
+        AssignmentType        = "Server";
+        Description           = "HPE Synergy 480 Gen11 Server with SAN Boot for ESX";
+        Name                  = "SY480-Gen11-ESX-SAN-Boot";
+        Server                = $Server;
+        ServerProfileTemplate = $Template
+    }
+    New-OVServerProfile @params | Wait-OVTaskComplete
+    Write-Host "$(Get-TimeStamp) SY480 Gen11 with SAN Boot for ESX Server Profile Created"
+}
 
 function PowerOff_All_Servers
 {
@@ -903,6 +1112,13 @@ if ($schematic -eq "40Gb") {
     Create_Server_Profile_SY480_Gen10_RHEL_Local_Boot
     Create_Server_Profile_SY660_Gen10_Windows_SAN_Storage
     Create_Server_Profile_SY480_Gen10_ESX_SAN_Boot
+} elseif ($schematic -eq "100GbGen11") {
+    Create_Server_Profile_Template_SY480_Gen11_RHEL_Local_Boot
+    Create_Server_Profile_Template_SY480_Gen11_Windows_SAN_Storage
+    Create_Server_Profile_Template_SY480_Gen11_ESX_SAN_Boot
+    Create_Server_Profile_SY480_Gen11_RHEL_Local_Boot
+    Create_Server_Profile_SY480_Gen11_Windows_SAN_Storage
+    Create_Server_Profile_SY480_Gen11_ESX_SAN_Boot
 }
 
 if ($schematic -eq "40Gb") {
